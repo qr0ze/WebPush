@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Approve elevation</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0b0b0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100dvh; font: 16px/1.5 -apple-system, system-ui, sans-serif;
+      background: #0b0b0f; color: #e8e8f0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px;
+      padding: max(24px, env(safe-area-inset-top)) 22px max(24px, env(safe-area-inset-bottom));
+      text-align: center;
+    }
+    .shield { font-size: 40px; }
+    h1 { font-size: 19px; margin: 0; font-weight: 650; }
+    p { margin: 0; color: #a0a0b0; max-width: 30rem; }
+    .req {
+      font-size: 14px; color: #e8e8f0; background: #14141c; border: 1px solid #22222e;
+      border-radius: 12px; padding: 12px 16px; max-width: 32rem; overflow-wrap: anywhere;
+    }
+    .req b { color: #ffcf5c; }
+    #countdown { font-size: 13px; color: #70707f; }
+    .btns { display: flex; gap: 12px; width: 100%; max-width: 22rem; margin-top: 4px; }
+    button {
+      flex: 1; font: inherit; font-size: 16px; font-weight: 700; border: 0; border-radius: 12px;
+      padding: 15px 12px; cursor: pointer; transition: opacity .15s, transform .05s;
+    }
+    button:active { transform: scale(.98); }
+    button:disabled { opacity: .4; cursor: default; }
+    #approve { background: #57d977; color: #04140a; }
+    #deny { background: #1a1a24; color: #ff6b6b; border: 1px solid #3a2028; }
+    #result { font-size: 16px; font-weight: 650; min-height: 1.5em; }
+    .ok { color: #57d977; } .warn { color: #ffcf5c; } .err { color: #ff6b6b; }
+    .hide { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="shield">🛡️</div>
+  <h1>Elevation request</h1>
+  <div id="reqbox" class="req">Loading…</div>
+  <p id="hint">Approving sends the “Yes” keystroke to the UAC prompt on your PC.</p>
+  <div id="countdown"></div>
+  <div class="btns" id="buttons">
+    <button id="deny">Deny</button>
+    <button id="approve">Approve</button>
+  </div>
+  <div id="result"></div>
+
+  <script>
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const qs = new URLSearchParams(location.search);
+    const id = qs.get('id') || '';
+    const t = qs.get('t') || '';
+    let timer = null;
+
+    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    // `home`: after a real decision, drop back to the main app screen so the
+    // approve page isn't left sitting around.
+    function done(msg, cls, home) {
+      stop();
+      $('buttons').classList.add('hide');
+      $('hint').classList.add('hide');
+      $('countdown').classList.add('hide');
+      $('result').textContent = msg;
+      $('result').className = cls || '';
+      if (home) setTimeout(() => { location.href = '/'; }, 1400);
+    }
+
+    async function refresh() {
+      try {
+        const r = await fetch(`/api/uac/state?id=${encodeURIComponent(id)}&t=${encodeURIComponent(t)}`);
+        if (r.status === 404) return done('This request is no longer valid.', 'warn');
+        const s = await r.json();
+        $('reqbox').innerHTML = 'Requested by <b></b>';
+        $('reqbox').querySelector('b').textContent = s.requester;
+        if (s.decision === 'approve') return done('Approved ✓', 'ok', true);
+        if (s.decision === 'deny') return done('Denied ✗', 'err', true);
+        if (s.expired) return done('This request expired.', 'warn');
+        const secs = Math.ceil(s.remainingMs / 1000);
+        $('countdown').textContent = `Expires in ${secs}s`;
+      } catch { /* transient; keep polling */ }
+    }
+
+    async function decide(action) {
+      $('approve').disabled = true; $('deny').disabled = true;
+      try {
+        const r = await fetch('/api/uac/decide', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, t, action }),
+        });
+        const s = await r.json();
+        if (!r.ok) return done(s.error === 'expired' ? 'Too late — the request expired.' : 'Could not submit.', 'warn');
+        done(action === 'approve' ? 'Approved ✓ — accepting on your PC…' : 'Denied ✗', action === 'approve' ? 'ok' : 'err', true);
+      } catch (e) {
+        done('Network error: ' + e.message, 'err');
+        $('approve').disabled = false; $('deny').disabled = false;
+      }
+    }
+
+    if (!id || !t) {
+      done('Missing approval token.', 'err');
+    } else {
+      $('approve').addEventListener('click', () => decide('approve'));
+      $('deny').addEventListener('click', () => decide('deny'));
+      refresh();
+      timer = setInterval(refresh, 1500);
+    }
+  </script>
+</body>
+</html>

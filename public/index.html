@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Crozen Push</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0b0b0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Push" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; height: 100dvh; font: 16px/1.5 -apple-system, system-ui, sans-serif;
+      background: #0b0b0f; color: #e8e8f0;
+      display: flex; flex-direction: column; align-items: center;
+      padding: max(20px, env(safe-area-inset-top)) 20px max(16px, env(safe-area-inset-bottom));
+      text-align: center; gap: 14px;
+    }
+    header {
+      display: flex; align-items: center; gap: 8px;
+      width: 100%; max-width: 34rem;
+    }
+    img.logo { width: 28px; height: 28px; border-radius: 7px; }
+    h1 {
+      font-size: 16px; margin: 0; font-weight: 650; flex: 1; text-align: left;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    p { margin: 0; color: #a0a0b0; max-width: 30rem; }
+    button {
+      font: inherit; font-size: 13px; font-weight: 600; color: #0b0b0f; background: #7c8cff;
+      border: 0; border-radius: 9px; padding: 7px 12px; cursor: pointer;
+      white-space: nowrap; transition: opacity .15s;
+    }
+    button:disabled { opacity: .45; cursor: default; }
+    button.quiet { background: #1a1a24; color: #e8e8f0; }
+    a { color: #a5b0ff; text-underline-offset: 3px; }
+    button { min-height: 44px; }
+    :focus-visible { outline: 3px solid #a5b0ff; outline-offset: 3px; }
+    #device-setup { width: 100%; max-width: 34rem; text-align: left; }
+    #device-setup label { display: block; font-size: 13px; color: #b8b8c8; }
+    #device-name { width: 100%; min-height: 44px; margin: 5px 0; border: 1px solid #686880; border-radius: 9px; padding: 8px 12px; background: #14141c; color: #e8e8f0; font: inherit; }
+    #device-setup small { display: block; color: #b8b8c8; font-size: 12px; }
+    .dashboard-link { width: 100%; max-width: 34rem; text-align: left; font-size: 13px; padding: 5px 0; }
+    header { flex-wrap: wrap; }
+    @media (max-width: 380px) { body { padding-left: 12px; padding-right: 12px; } header { gap: 6px; } }
+    #status { font-size: 13px; }
+    #status:empty { display: none; }
+    .ok { color: #57d977; } .warn { color: #ffcf5c; } .err { color: #ff6b6b; }
+    ol { text-align: left; color: #a0a0b0; max-width: 30rem; padding-left: 1.2em; }
+    ol code { color: #e8e8f0; background: #1a1a24; padding: 1px 6px; border-radius: 5px; }
+    #install { display: none; }
+
+    /* --- Notification history (ntfy-style scrollable log) --- */
+    #logwrap {
+      display: flex; flex-direction: column; min-height: 0; flex: 1;
+      width: 100%; max-width: 34rem; text-align: left; gap: 8px;
+    }
+    #logwrap h2 {
+      font-size: 13px; font-weight: 600; margin: 0; color: #a0a0b0;
+      text-transform: uppercase; letter-spacing: .06em;
+      display: flex; justify-content: space-between; align-items: baseline;
+    }
+    #logwrap h2 small { font-weight: 400; text-transform: none; letter-spacing: 0; }
+    #log {
+      flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px;
+    }
+    .msg {
+      background: #14141c; border: 1px solid #22222e; border-radius: 12px;
+      padding: 10px 14px; flex-shrink: 0;
+    }
+    .msg.link { cursor: pointer; }
+    .msg .head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+    .msg .title { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+    .msg .time { font-size: 12px; color: #70707f; white-space: nowrap; }
+    .msg .body { font-size: 14px; color: #b8b8c8; overflow-wrap: anywhere; white-space: pre-wrap; margin-top: 2px; }
+    .msg .url { font-size: 12px; color: #7c8cff; overflow-wrap: anywhere; margin-top: 4px; }
+    #log .empty { color: #70707f; font-size: 14px; text-align: center; padding: 18px 0; }
+
+    .msg .state {
+      font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+      padding: 2px 8px; border-radius: 999px; background: #1a1a24; color: #70707f;
+      flex-shrink: 0; align-self: center; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <img class="logo" src="/icon-192.png" alt="" />
+    <h1>Crozen Push</h1>
+    <button id="enable">Enable</button>
+    <button id="clear" class="quiet">Clear history</button>
+  </header>
+  <div id="status" role="status" aria-live="polite"></div>
+  <a class="dashboard-link" href="/dashboard">Manage all destinations in the dashboard →</a>
+  <div id="device-setup">
+    <label for="device-name">Name this device</label>
+    <input id="device-name" maxlength="80" autocomplete="off" placeholder="For example, personal iPhone" />
+    <small>Use this same app address on each iPhone. Each installation registers separately.</small>
+  </div>
+
+  <div id="install">
+    <p class="warn">Open this from the Home Screen to enable push.</p>
+    <ol>
+      <li>Tap the <strong>Share</strong> icon in Safari.</li>
+      <li>Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+      <li>Open the new <strong>Push</strong> icon and tap Enable.</li>
+    </ol>
+  </div>
+
+  <section id="logwrap">
+    <h2>History <small id="logcount"></small></h2>
+    <div id="log"><div class="empty">Loading…</div></div>
+  </section>
+
+  <script src="/app.js?v=8"></script>
+</body>
+</html>

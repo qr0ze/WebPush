@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Notifications dashboard</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/dashboard.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to notifications</a>
+  <header class="masthead">
+    <div class="brand"><img src="/icon-192.png" alt="" width="36" height="36"><div><span class="eyebrow">Crozen services</span><h1>Notifications</h1></div></div>
+    <nav aria-label="Main navigation"><a href="#notifications">History</a><a href="#forwarding">Forwarding</a><a href="#destinations">Destinations</a><a href="#setup">Add a device</a><a href="/">Open Push</a></nav>
+  </header>
+  <main id="content">
+    <section id="login" class="panel login" aria-labelledby="login-title">
+      <span class="eyebrow">Management access</span>
+      <h2 id="login-title">Your notifications, in one place</h2>
+      <p>Browse notification history and manage the devices that receive it.</p>
+      <form id="login-form">
+        <label for="dashboard-key">Dashboard key</label>
+        <input id="dashboard-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" required maxlength="4096" aria-describedby="key-help">
+        <p id="key-help" class="muted">Use the separate dashboard key supplied by your local service. It stays in memory until you sign out or close this page.</p>
+        <button id="sign-in" type="submit">Open dashboard</button>
+      </form>
+    </section>
+    <p id="notice" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="dashboard" hidden>
+      <div class="toolbar"><p id="updated" class="muted">Waiting for an update.</p><div class="actions"><button id="refresh" class="secondary" type="button">Refresh</button><button id="sign-out" class="quiet" type="button">Sign out</button></div></div>
+      <div id="mode-note" class="callout" hidden></div>
+      <section class="summary" aria-label="Service overview">
+        <div><span class="muted">Retained notifications</span><strong id="event-count">—</strong><small>Latest 300 at most</small></div>
+        <div><span class="muted">Web Push destinations</span><strong id="webpush-count">—</strong><small id="webpush-detail">Waiting for registration data</small></div>
+        <div><span class="muted">Native receiver connections</span><strong id="native-count">—</strong><small id="native-detail">Waiting for connection data</small></div>
+      </section>
+      <div class="workspace">
+        <section id="notifications" class="panel" aria-labelledby="history-title">
+          <div class="section-head"><div><span class="eyebrow">Activity</span><h2 id="history-title">Notification history</h2></div><span id="result-count" class="muted"></span></div>
+          <div class="filters">
+            <label class="search">Search notifications<input id="search" type="search" placeholder="Title, message, notification type…" maxlength="200"></label>
+            <div><label for="outcome">Delivery outcome</label><select id="outcome"><option value="all">All outcomes</option><option value="accepted">Accepted by provider</option><option value="failed">Some requests failed</option><option value="pending">Pending</option><option value="hub">Hub only</option><option value="history">History only</option><option value="test">Device tests</option><option value="none">No Web Push recipients</option></select></div>
+          </div>
+          <p class="muted explanation">Provider acceptance does not confirm phone display. Native posting is a separate receiver report. History and Tor replay share the retained window.</p>
+          <div id="messages" class="messages"></div>
+        </section>
+        <aside>
+          <section id="forwarding" class="panel" aria-labelledby="forwarding-title">
+            <span class="eyebrow">Keep history, choose what reaches devices</span>
+            <h2 id="forwarding-title">Device forwarding</h2>
+            <div class="forwarding-overview"><span id="forwarding-status" class="badge" role="status">Waiting for policy</span><button id="forwarding-toggle" class="secondary" type="button" disabled>Pause device forwarding</button></div>
+            <p id="forwarding-availability" class="muted explanation"></p>
+            <p class="muted explanation">History stays in this hub. Silencing blocks matching device delivery and Tor replay; it cannot recall a notification already sent. Notifications retained as Hub only are not sent later when you resume or remove a rule. Resuming keeps your silence rules.</p>
+            <div class="forwarding-group"><h3>Notification types</h3><p class="muted explanation">Choose a specific alert type, even when different alerts share the same title.</p><div id="forwarding-types" class="forwarding-list"></div></div>
+            <div class="forwarding-group" id="older-rules-group" hidden><h3>Older rules</h3><p class="muted explanation">These earlier rules can silence multiple notification types. Remove a rule to replace it with specific type controls.</p><div id="forwarding-older" class="forwarding-list"></div></div>
+          </section>
+          <section id="destinations" class="panel" aria-labelledby="destinations-title">
+            <div class="section-head"><div><span class="eyebrow">Delivery</span><h2 id="destinations-title">Registered destinations</h2></div><span id="destination-count" class="muted"></span></div>
+            <p class="muted explanation">Each iPhone installation has its own subscription. Pause applies to that subscription. If the browser replaces it, the new subscription appears enabled as a new destination.</p>
+            <p class="muted explanation" id="destination-test-note" hidden>Test pushes go only to the selected device and bypass silence rules. Provider acceptance or a connected receiver does not confirm phone display.</p>
+            <div id="destination-list" class="destinations"></div>
+          </section>
+          <section id="setup" class="panel setup" aria-labelledby="setup-title">
+            <span class="eyebrow">Connect</span><h2 id="setup-title">Add a device</h2>
+            <h3>iPhone or iPad</h3>
+            <ol><li>Open <a href="/">Push</a> at this same HTTPS address in Safari.</li><li>Choose Share → Add to Home Screen.</li><li>Open the installed Push app, name this device, then tap Enable and allow notifications.</li></ol>
+            <p class="muted">Repeat on each device. They share this service address and receive separate subscriptions. Requires iOS or iPadOS 16.4 or later.</p>
+            <h3>Tortifications on GrapheneOS</h3>
+            <p>Install the signed Tortifications app and import its protected receiver setup. Keep Orbot in SOCKS mode alongside Mullvad, allow notifications and background battery use, then choose Start.</p>
+            <p class="muted">The receiver resumes retained, unexpired notifications after reconnecting. Open it and choose Start again after a device restart. Orbot also needs background allowance.</p>
+          </section>
+        </aside>
+      </div>
+      <footer><span id="release-label"></span><span>Apple Web Push · Tor notifications</span></footer>
+    </div>
+  </main>
+  <noscript><p>This dashboard needs JavaScript to load private service data.</p></noscript>
+</body>
+</html>

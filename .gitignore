@@ -1,0 +1,12 @@
+node_modules/
+data/
+certs/
+.env
+.env.*
+.beads/
+.qa/
+.release/
+__pycache__/
+*.py[cod]
+*.key
+*.pem
