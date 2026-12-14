@@ -1,13 +1,14 @@
 # WebPush
 
+> **Not in active development.** This project is likely incomplete.
+
 A self-hosted notification backend with browser Web Push, a protected local
 notification dashboard, and an optional receive-only native WebSocket lane.
 The Node application uses your own VAPID identity and retained state. Browser
 push still transits the browser vendor's push provider; this is not a
 provider-free or exactly-once notification system.
 
-**Status:** Complete for the existing backend workflow; occasional maintenance
-only. Tortifications is the intended successor/consolidation route. The backend
+Tortifications is the successor to this project. The backend
 already supports a native receiver protocol, but this release does not include
 an Android app or perform a migration. See [the transition notes](docs/TRANSITION.md).
 
