@@ -1,6 +1,6 @@
 # WebPush
 
-> **Not in active development.** This project is likely incomplete.
+> This project may be incomplete.
 
 A self-hosted notification backend with browser Web Push, a protected local
 notification dashboard, and an optional receive-only native WebSocket lane.
