@@ -193,7 +193,17 @@ function createDestinations({ read, write, getSubscriptions, replaceSubscription
     }
     if (rows.length) persist(next);
   }
-  return { list, subscribe, patch, remove, unsubscribe, outcomes,
+  // An enrolled device proves itself with its own push endpoint and auth secret.
+  // Disabling or removing it in the dashboard ends that access at once.
+  function authenticate(input) {
+    if (!record(input) || typeof input.endpoint !== 'string') return null;
+    const sub = getSubscriptions().find((s) => s.endpoint === input.endpoint);
+    const given = canonicalKey(input.auth, 16);
+    const expected = canonicalKey(sub?.keys?.auth, 16);
+    if (!given || !expected || !crypto.timingSafeEqual(given, expected) || !meta(sub).enabled) return null;
+    return { id: destinationId(sub.endpoint), since: meta(sub).createdAt };
+  }
+  return { list, subscribe, patch, remove, unsubscribe, outcomes, authenticate,
     enabled: (sub) => meta(sub).enabled,
     pruneMetadata: () => persist(state.destinations),
   };

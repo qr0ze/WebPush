@@ -1,10 +1,9 @@
 // Focused unit test for the app.js history-render cache (wp-t3s).
 //
 // app.js is browser code, so it is evaluated in a `vm` sandbox with a minimal
-// DOM stub — enough for boot(): no service worker (pushSupported false takes
-// the plain-tab early return after the history wiring), stubbed fetch queue,
-// and a Date whose clock the test moves. Property under test: an unchanged
-// /api/messages body must keep the rendered card ELEMENTS (and their
+// DOM stub — enough for boot(): a service worker holding this device's push
+// subscription (or none), a stubbed fetch queue, and a Date whose clock the
+// test moves. Property under test: an unchanged history body must keep the rendered card ELEMENTS (and their
 // listeners) across polls while still re-aging the .time spans; any new
 // message — or a failed poll — must fall back to the full rebuild.
 import test from 'node:test';
@@ -30,7 +29,7 @@ class El {
   }
   appendChild(c) { this.children.push(c); return c; }
   append(...cs) { for (const c of cs) this.children.push(c); }
-  replaceChildren() { this.children.length = 0; }
+  replaceChildren(...cs) { this.children = cs; }
   addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); }
   get classList() {
     const self = this;
@@ -53,7 +52,9 @@ class El {
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
 }
 
-function loadApp(initial) {
+const SUBSCRIPTION = { endpoint: 'https://web.push.apple.com/synthetic', keys: { p256dh: 'p', auth: 'synthetic-auth' } };
+
+function loadApp(initial, { subscribed = true } = {}) {
   const els = {};
   const byId = (id) => (els[id] ||= new El('div'));
   const docListeners = {};
@@ -71,22 +72,27 @@ function loadApp(initial) {
     getElementById: byId,
     addEventListener: (type, fn) => { (docListeners[type] ||= []).push(fn); },
   };
-  const navigator = {}; // no serviceWorker → pushSupported false, like a plain tab
+  const registration = { pushManager: { getSubscription: async () => (subscribed ? { toJSON: () => SUBSCRIPTION } : null) } };
+  const navigator = { serviceWorker: { register: async () => registration } };
+  const stored = new Map();
+  let confirmed = null;
   const sandbox = {
     Date: FakeDate,
     document,
     navigator,
-    window: { matchMedia: () => ({ matches: false }), navigator },
-    localStorage: { getItem: () => null, setItem() {} },
+    window: { matchMedia: () => ({ matches: false }), navigator, PushManager: {}, Notification: {} },
+    localStorage: { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, String(v)) },
+    confirm: (question) => { confirmed = question; return true; },
     setInterval: (cb) => { intervalCbs.push(cb); return 0; },
     console,
   };
-  sandbox.fetch = async (url) => {
-    fetchCalls.push(url);
+  sandbox.fetch = async (url, init = {}) => {
+    fetchCalls.push({ url, ...init });
     const next = fetchQueue.shift();
     if (!next) throw new Error('test fetch queue empty');
     if (next.error) throw next.error;
-    return { ok: true, text: async () => next.body };
+    const status = next.status || 200;
+    return { ok: status === 200, status, text: async () => next.body };
   };
   vm.createContext(sandbox);
   vm.runInContext(readFileSync(APP_JS, 'utf8'), sandbox, { filename: 'app.js' });
@@ -95,6 +101,7 @@ function loadApp(initial) {
     els,
     byId,
     fetchCalls,
+    clear() { for (const fn of byId('clear')._listeners.click) fn(); return confirmed; },
     // queue one response per poll; run the boot()-registered 30s poll
     poll(response) {
       if (response) fetchQueue.push(response);
@@ -128,7 +135,11 @@ test('unchanged payload keeps card elements but re-ages .time', async () => {
   await app.settle();
 
   assert.equal(app.fetchCalls.length, 2);
-  assert.ok(app.fetchCalls.every((u) => u === '/api/messages?limit=100'));
+  for (const call of app.fetchCalls) {
+    assert.equal(call.url, '/api/device/messages');
+    assert.equal(call.method, 'POST');
+    assert.deepEqual(JSON.parse(call.body), { endpoint: SUBSCRIPTION.endpoint, auth: SUBSCRIPTION.keys.auth });
+  }
   assert.equal(log.children[0], card, 'same-body poll must retain the card element');
   assert.equal(time.textContent, '1h ago', '.time must still update');
 });
@@ -172,4 +183,38 @@ test('a failed poll shows the error screen and invalidates the cache', async () 
   await app.settle();
   assert.notEqual(log.children[0], card);
   assert.equal(log.children[0].className, 'msg', 'recovery must fully re-render');
+});
+
+test('without a subscription, or once the server refuses it, the page says why', async () => {
+  const tab = loadApp(null, { subscribed: false });
+  await tab.settle();
+  assert.equal(tab.fetchCalls.length, 0, 'nothing to authenticate with, nothing to send');
+  assert.match(tab.byId('log').children[0].textContent, /Enable notifications here/);
+  assert.equal(tab.byId('clear').disabled, true);
+
+  const removed = loadApp({ status: 401, body: '{}' });
+  await removed.settle();
+  assert.match(removed.byId('log').children[0].textContent, /in the dashboard/);
+  assert.equal(removed.byId('clear').disabled, true);
+});
+
+test('Clear history hides this device\'s rows, never the shared log, and lets new ones in', async () => {
+  const old = msg({ title: 'old' });
+  const app = loadApp({ body: bodyOf([old]) });
+  await app.settle();
+  assert.equal(app.byId('clear').disabled, false);
+  assert.match(app.clear(), /on this device/);
+  assert.equal(app.byId('log').children[0].textContent, 'No notifications yet.');
+  assert.equal(app.byId('clear').disabled, true);
+  assert.equal(app.fetchCalls.length, 1, 'clearing sends nothing to the server');
+
+  app.poll({ body: bodyOf([old]) });
+  await app.settle();
+  assert.equal(app.byId('log').children[0].className, 'empty', 'a poll must not bring cleared rows back');
+
+  const fresh = msg({ title: 'fresh', time: new Date(1_000_000_000_000).toISOString() });
+  app.poll({ body: bodyOf([fresh, old]) });
+  await app.settle();
+  assert.deepEqual(app.byId('log').children.map((c) => c.querySelector('.title').textContent), ['fresh']);
+  assert.equal(app.byId('logcount').textContent, '1');
 });

@@ -938,7 +938,20 @@ app.get('/api/messages', requireDashboard, (req, res) => {
     .map((m) => describeEvent(m.category ? m : { ...m, category: inferCategory(m) })));
 });
 
-// In-app "Clear history" button — wipes the log only, subscriptions untouched.
+// History for an enrolled phone's own page. Its push subscription is the
+// credential, sent in the body so it never reaches a URL or access log. It
+// covers what that phone was sent since it enrolled, plus history-only entries.
+app.post('/api/device/messages', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const device = destinations.authenticate(req.body);
+  if (!device) return res.status(401).json({ error: 'device is not enrolled' });
+  const rows = messages.filter((m) => !m.forwardingBlocked && wantsChannel(m, 'webpush')
+    && (!m.test || m.testTargetId === device.id) && (!device.since || m.time >= device.since));
+  res.json(rows.slice(-100).reverse().map(({ id, time, title, body, url, silent, test }) => (
+    { id, time, title, body, url, silent, test })));
+});
+
+// Wipes the shared log for every device; subscriptions stay untouched.
 app.delete('/api/messages', requireDashboard, (_req, res) => {
   messages = [];
   writeJSON('messages.json', messages);
