@@ -77,6 +77,7 @@ async function enable() {
     localStorage.setItem('pushDeviceName', $('device-name').value.trim());
 
     markEnabled();
+    loadLog();
   } catch (e) {
     setStatus('Failed: ' + e.message, 'err');
     $('enable').disabled = false;
@@ -91,13 +92,14 @@ function markEnabled() {
   $('device-setup').style.display = 'none';
 }
 
-async function clearHistory() {
-  if (!confirm('Clear the notification history?')) return;
-  try {
-    const r = await fetch('/api/messages', { method: 'DELETE' });
-    if (!r.ok) throw new Error(r.status);
-    loadLog();
-  } catch (e) { setStatus('Clear failed: ' + e.message, 'err'); }
+// Clearing hides what is on screen from this device only. The server log is
+// shared by every device, so only the dashboard credential can wipe it.
+const CLEARED_KEY = 'pushHistoryClearedThrough';
+let newestShown = null;
+function clearHistory() {
+  if (!newestShown || !confirm('Clear the history on this device? The dashboard keeps its copy.')) return;
+  localStorage.setItem(CLEARED_KEY, newestShown);
+  renderLog([]);
 }
 
 // --- Notification history --------------------------------------------------
@@ -111,19 +113,25 @@ function relTime(iso) {
   return new Date(iso).toLocaleDateString();
 }
 
+function showEmpty(text) {
+  const d = document.createElement('div');
+  d.className = 'empty';
+  d.textContent = text;
+  $('log').replaceChildren(d);
+  $('logcount').textContent = '';
+  newestShown = null;
+  $('clear').disabled = true;
+}
+
 // Build entries with textContent (never innerHTML) — message bodies are
 // arbitrary text from whatever script POSTed /send.
 function renderLog(msgs) {
   const log = $('log');
   log.replaceChildren();
   $('logcount').textContent = msgs.length ? `${msgs.length}` : '';
-  if (!msgs.length) {
-    const d = document.createElement('div');
-    d.className = 'empty';
-    d.textContent = 'No notifications yet.';
-    log.appendChild(d);
-    return;
-  }
+  newestShown = msgs.length ? msgs[0].time : null; // newest first
+  $('clear').disabled = !msgs.length;
+  if (!msgs.length) return showEmpty('No notifications yet.');
   for (const m of msgs) {
     const card = document.createElement('div');
     card.className = 'msg';
@@ -141,7 +149,7 @@ function renderLog(msgs) {
     if (m.silent || m.test) {
       const state = document.createElement('span');
       state.className = 'state';
-      state.textContent = m.test ? 'Device test' : m.forwardingBlocked ? 'Hub only' : 'History only';
+      state.textContent = m.test ? 'Device test' : 'History only';
       head.appendChild(state);
     }
     card.appendChild(head);
@@ -163,23 +171,34 @@ function renderLog(msgs) {
   }
 }
 
-// Exact text of the last successful /api/messages body. Polls mostly return
+// Exact text of the last successful history body. Polls mostly return
 // byte-identical history (one new entry per ~15 polls), and re-rendering for
 // that would rebuild a hundred cards — listeners and all —
 // for nothing.
 let lastLogText = null;
 
+async function deviceSubscription() {
+  const reg = await swRegPromise;
+  const sub = reg && await reg.pushManager.getSubscription();
+  return sub ? sub.toJSON() : null;
+}
+
 async function loadLog() {
   try {
-    const r = await fetch('/api/messages?limit=100');
+    const sub = await deviceSubscription();
+    if (!sub) {
+      lastLogText = null;
+      showEmpty('Enable notifications here to see this device\u2019s history, or open the dashboard.');
+      return;
+    }
+    const r = await fetch('/api/device/messages', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: sub.endpoint, auth: sub.keys.auth }),
+      cache: 'no-store', redirect: 'error',
+    });
     if (r.status === 401) {
       lastLogText = null;
-      const log = $('log');
-      log.replaceChildren();
-      const d = document.createElement('div');
-      d.className = 'empty';
-      d.textContent = 'History is private. Open it in Desktop Control.';
-      log.appendChild(d);
+      showEmpty('The server doesn\u2019t have this device enabled. Its history is in the dashboard.');
       return;
     }
     if (!r.ok) throw new Error(r.status);
@@ -190,23 +209,19 @@ async function loadLog() {
       for (const t of $('log').querySelectorAll('.time[data-iso]')) t.textContent = relTime(t.dataset.iso);
       return;
     }
-    const messages = JSON.parse(text);
+    const cleared = localStorage.getItem(CLEARED_KEY) || '';
+    const messages = JSON.parse(text).filter((m) => m.time > cleared);
     lastLogText = text;
     renderLog(messages);
   } catch {
     lastLogText = null; // a failed poll must not be papered over by a stale hit
-    const log = $('log');
-    log.replaceChildren();
-    const d = document.createElement('div');
-    d.className = 'empty';
-    d.textContent = 'Could not load history.';
-    log.appendChild(d);
+    showEmpty('Could not load history.');
   }
 }
 
 function boot() {
   $('device-name').value = localStorage.getItem('pushDeviceName') || '';
-  // History is useful even in a plain Safari tab, so wire it up before any of
+  // Any browser with a subscription can show its history, so wire it up before
   // the early returns below. Refresh when the PWA returns to the foreground
   // (iOS freezes timers in background) and every 30s while visible.
   loadLog();

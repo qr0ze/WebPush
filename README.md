@@ -69,6 +69,11 @@ public self-enrollment route. Do not reuse sender/dashboard credentials as
 receiver credentials. Sender API authorization uses `X-Token`, never a query
 string. `send.sh` reads that credential from the private local file in-process.
 
+An enrolled phone shows its own recent notifications on the app page. Its push
+subscription is the credential, so disabling or removing the phone in the
+dashboard ends that access. **Clear history** there hides entries on that phone
+only; the shared log stays in the dashboard.
+
 Protect and back up the **whole state directory**. VAPID keys bind existing
 browser subscriptions: replacing them breaks that identity. Private state also
 contains subscriptions, credentials, receiver registrations, forwarding rules

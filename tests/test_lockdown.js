@@ -91,3 +91,46 @@ test('Host allowlist and header-only send token', async (t) => {
   assert.equal((await req(s.port, 'POST', `/send?token=${s.sender}`, { body: { title: 't' } })).status, 401);
   assert.equal((await req(s.port, 'POST', '/send', { body: { title: 't' }, headers: { 'X-Token': s.sender } })).status, 200);
 });
+
+test('an enrolled phone reads its own history with its push subscription and nothing else', async (t) => {
+  const s = await boot(t);
+  const a = { 'X-Dashboard-Token': s.admin };
+  const send = async (body) => (await req(s.port, 'POST', '/send', { body, headers: { 'X-Token': s.sender } })).json.id;
+  const read = (sub, over = {}) => req(s.port, 'POST', '/api/device/messages', { body: { endpoint: sub.endpoint, auth: sub.keys.auth, ...over } });
+  const titles = async (sub) => (await read(sub)).json.map((m) => m.title);
+
+  await send({ title: 'before the second phone' });
+  assert.equal((await req(s.port, 'POST', '/api/enroll', { body: { minutes: 5 }, headers: a })).status, 200);
+  const second = sub('second');
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await req(s.port, 'POST', '/api/subscribe', { body: second })).status, 201);
+  await send({ title: 'to everyone', body: 'full text' });
+  await send({ title: 'logged only', silent: true });
+  await send({ title: 'native only', channels: ['native'] });
+  const roster = (await req(s.port, 'GET', '/api/dashboard', { headers: a })).json;
+  const idOf = (x) => crypto.createHash('sha256').update(x.endpoint).digest('hex');
+  assert.equal((await req(s.port, 'POST', `/api/destinations/${idOf(second)}/test`, { body: {}, headers: a })).status, 200);
+  // A muted event stays in the hub.
+  assert.equal((await req(s.port, 'PATCH', '/api/forwarding', { body: { revision: roster.forwarding.revision, paused: true }, headers: a })).status, 200);
+  await send({ title: 'muted' });
+
+  assert.deepEqual(await titles(second), ['Test notification', 'logged only', 'to everyone']);
+  assert.deepEqual(await titles(s.existing), ['logged only', 'to everyone', 'before the second phone']);
+  const row = (await read(second)).json[2];
+  assert.equal(row.body, 'full text');
+  assert.deepEqual(Object.keys(row).sort(), ['body', 'id', 'time', 'title', 'url']);
+
+  for (const bad of [{ auth: undefined }, { auth: sub('x').keys.auth }, { auth: '' }, { auth: [second.keys.auth] },
+    { endpoint: undefined }, { endpoint: sub('unknown').endpoint }, { endpoint: s.existing.endpoint }]) {
+    assert.equal((await read(second, bad)).status, 401, JSON.stringify(Object.keys(bad)));
+  }
+  assert.equal((await req(s.port, 'POST', '/api/device/messages')).status, 401);
+  assert.equal((await req(s.port, 'GET', `/api/device/messages?auth=${second.keys.auth}`)).status, 404);
+  // The subscription reads history. It does not open anything the dashboard guards.
+  assert.equal((await req(s.port, 'DELETE', '/api/messages', { body: { endpoint: second.endpoint, auth: second.keys.auth } })).status, 401);
+
+  assert.equal((await req(s.port, 'PATCH', `/api/destinations/${idOf(second)}`, { body: { enabled: false }, headers: a })).status, 200);
+  assert.equal((await read(second)).status, 401, 'a disabled phone loses access');
+  assert.equal((await req(s.port, 'DELETE', `/api/destinations/${idOf(s.existing)}`, { headers: a })).status, 200);
+  assert.equal((await read(s.existing)).status, 401, 'a removed phone loses access');
+});
