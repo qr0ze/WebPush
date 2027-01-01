@@ -100,8 +100,11 @@
         const s = await r.json();
         if (!r.ok) return done(s.error === 'expired' ? 'Too late — the request expired.' : 'Could not submit.', 'warn');
         done(action === 'approve' ? 'Approved ✓ — accepting on your PC…' : 'Denied ✗', action === 'approve' ? 'ok' : 'err', true);
-      } catch (e) {
-        done('Network error: ' + e.message, 'err');
+      } catch {
+        // The answer may not have left the phone, or only the reply was lost. Leave the
+        // buttons up to try again; the poll reports a decision that did get through.
+        $('result').textContent = 'Could not reach the server. Try again.';
+        $('result').className = 'err';
         $('approve').disabled = false; $('deny').disabled = false;
       }
     }
